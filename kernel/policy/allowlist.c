@@ -18,6 +18,7 @@
 #include <linux/compiler_types.h>
 #endif
 #include <linux/kref.h>
+#include <linux/workqueue.h>
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 9, 0)
 // hashtable.h, list.h, rculist.h
@@ -85,6 +86,10 @@ struct perm_data {
 #define ALLOW_LIST_BITS 8
 static DEFINE_HASHTABLE(allow_list, ALLOW_LIST_BITS);
 static u16 allow_list_count = 0;
+
+/* Set once the list has been read whole; until then a boot that reached
+ * post-fs-data before /data was readable has no grants at all. */
+bool ksu_allow_list_loaded;
 
 #define KERNEL_SU_ALLOWLIST "/data/adb/ksu/.allowlist"
 
@@ -561,6 +566,7 @@ void do_ksu_load_allow_list(void *unused)
     ksu_show_allow_list();
     filp_close(fp, 0);
     revert_creds(saved);
+    ksu_allow_list_loaded = true;
     if (version < KSU_APP_PROFILE_VER)
         ksu_persistent_allow_list();
     return;
@@ -577,12 +583,46 @@ void ksu_persistent_allow_list(void)
     ksu_run_in_init_if_possible(do_persistent_allow_list, NULL);
 }
 
+static struct delayed_work ksu_allow_list_retry_work;
+static int ksu_allow_list_tries;
+
+static void do_allow_list_retry(struct work_struct *work)
+{
+    if (ksu_allow_list_loaded)
+        return;
+    if (++ksu_allow_list_tries > 20) {
+        pr_warn("allowlist still unreadable, giving up\n");
+        return;
+    }
+    /* The read happens on init, so the answer to this round shows up
+     * on the next one. ksu_load_allow_list() skips a list already read,
+     * which keeps a late round from granting every uid twice. */
+    ksu_load_allow_list();
+    schedule_delayed_work(&ksu_allow_list_retry_work, HZ / 2);
+}
+
+/* /data is not always readable the first time post-fs-data is seen: a
+ * boot that lost the race came up with no grants at all and stayed that
+ * way until the next reboot. */
+void ksu_allow_list_retry_start(void)
+{
+    static bool started = false;
+
+    if (started || ksu_allow_list_loaded)
+        return;
+    started = true;
+    INIT_DELAYED_WORK(&ksu_allow_list_retry_work, do_allow_list_retry);
+    schedule_delayed_work(&ksu_allow_list_retry_work, HZ / 2);
+}
+
 void ksu_load_allow_list(void)
 {
 #ifdef CONFIG_KSU_DISABLE_POLICY
     pr_info("allowlist load skipped because policy is disabled\n");
     return;
 #endif
+    if (ksu_allow_list_loaded)
+        return;
     ksu_run_in_init_if_possible(do_ksu_load_allow_list, NULL);
 }
 

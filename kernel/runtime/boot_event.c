@@ -16,6 +16,13 @@
 bool ksu_module_mounted __read_mostly = false;
 bool ksu_boot_completed __read_mostly = false;
 
+extern bool ksu_allow_list_loaded;
+extern bool ksu_rules_applied;
+void ksu_allow_list_retry_start(void);
+void apply_kernelsu_rules(void);
+void cache_sid(void);
+void setup_ksu_cred(void);
+
 void on_post_fs_data(void)
 {
     static bool done = false;
@@ -27,6 +34,17 @@ void on_post_fs_data(void)
     pr_info("on_post_fs_data!\n");
 
     ksu_load_allow_list();
+    ksu_allow_list_retry_start();
+
+    /* A second stage that went unseen leaves the policy without the rules
+     * su needs; they can still be swapped in here, before zygote forks. */
+    if (!ksu_rules_applied) {
+        pr_warn("rules missed at second stage, applying at post-fs-data\n");
+        apply_kernelsu_rules();
+        cache_sid();
+        setup_ksu_cred();
+    }
+
     ksu_observer_init();
     // sanity check, this may influence the performance
     ksu_stop_input_hook_runtime();
@@ -86,6 +104,10 @@ void on_boot_completed(void)
 {
     ksu_boot_completed = true;
     pr_info("on_boot_completed!\n");
+    /* By now /data is certainly readable; a list lost to the boot's
+     * ordering is read here rather than on the next reboot. */
+    if (!ksu_allow_list_loaded)
+        ksu_load_allow_list();
     track_throne(TRACK_THRONE_PRUNE_ONLY);
     ksu_selinux_hide_drop_backup_if_unused();
 }

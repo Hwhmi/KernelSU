@@ -86,6 +86,10 @@ struct selinux_fs_info {
 };
 #endif
 
+/* Set once the rules have been swapped into the running policy. A boot
+ * whose second stage went unseen runs without them, and su fails. */
+bool ksu_rules_applied;
+
 #ifndef KSU_COMPAT_USE_SELINUX_STATE
 static struct mutex *ksu_sel_mutex_ptr = NULL;
 rwlock_t *ksu_policy_rwlock_ptr = NULL;
@@ -315,6 +319,7 @@ void apply_kernelsu_rules()
     ksu_destroy_sepolicy(old_pol);
 
     reset_avc_cache();
+    ksu_rules_applied = true;
 out_unlock:
     mutex_unlock(&selinux_state.policy_mutex);
 #else
@@ -327,6 +332,7 @@ out_unlock:
     ksu_unlock_sepolicy_legacy();
 
     reset_avc_cache();
+    ksu_rules_applied = true;
 
     /* Free the old policydb. */
     ksu_destroy_policydb(oldpolicydb);
@@ -738,6 +744,7 @@ out_unlock:
     ksu_unlock_sepolicy_legacy();
 
     reset_avc_cache();
+    ksu_rules_applied = true;
 
     /* Free the old policydb. */
     ksu_destroy_policydb(oldpolicydb);
