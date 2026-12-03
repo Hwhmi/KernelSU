@@ -9,6 +9,7 @@
 #include <linux/uaccess.h>
 #include <linux/version.h>
 #ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs.h>
 #include <linux/susfs_def.h>
 #endif
 
@@ -1117,6 +1118,10 @@ int ksu_handle_susfs_cmd(unsigned int cmd, void __user **arg)
         susfs_add_sus_path_loop(arg);
         return 0;
     }
+    case CMD_SUSFS_SET_SUS_PATH_UID_FILTER: {
+        susfs_set_sus_path_uid_filter(arg);
+        return 0;
+    }
 #endif //#ifdef CONFIG_KSU_SUSFS_SUS_PATH
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
     case CMD_SUSFS_HIDE_SUS_MNTS_FOR_NON_SU_PROCS: {
@@ -1141,6 +1146,12 @@ int ksu_handle_susfs_cmd(unsigned int cmd, void __user **arg)
 #ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
     case CMD_SUSFS_SET_UNAME: {
         susfs_set_uname(arg);
+        return 0;
+    }
+    /* 4.14 SUSFS port: /proc/version consistency (CMD 0x55591).
+     * Upstream BakaSU does not forward this one yet. */
+    case CMD_SUSFS_SET_PROC_VERSION: {
+        susfs_set_proc_version(arg);
         return 0;
     }
 #endif //#ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
@@ -1168,6 +1179,12 @@ int ksu_handle_susfs_cmd(unsigned int cmd, void __user **arg)
         return 0;
     }
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_MAP
+#ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+    case CMD_SUSFS_SET_PRIORITY_UID_FILTER: {
+        susfs_set_priority_uid_filter(arg);
+        return 0;
+    }
+#endif // CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
     case CMD_SUSFS_ENABLE_AVC_LOG_SPOOFING: {
         susfs_set_avc_log_spoofing(arg);
         return 0;
@@ -1509,6 +1526,17 @@ long ksu_supercall_handle_ioctl(const struct file *filp, unsigned int cmd, void 
 
 #ifdef CONFIG_KSU_DEBUG
     pr_info("ksu ioctl: cmd=0x%x from uid=%d\n", cmd, ksu_get_uid_t(current_uid()));
+#endif
+
+#ifdef CONFIG_KSU_SUSFS
+    /* SUSFS commands are plain 0x55550..0x60030 numbers rather than
+     * _IOC()-encoded ioctls; serve them before walking the table so the
+     * ioctl path works even if the sys_reboot hook is not installed. */
+    if (cmd >= CMD_SUSFS_ADD_SUS_PATH && cmd <= CMD_SUSFS_SET_PRIORITY_UID_FILTER) {
+        if (ksu_get_uid_t(current_uid()) != 0)
+            return -EPERM;
+        return ksu_handle_susfs_cmd(cmd, &argp);
+    }
 #endif
 
     for (i = 0; ksu_ioctl_handlers[i].handler; i++) {
