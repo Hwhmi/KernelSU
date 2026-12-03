@@ -349,7 +349,7 @@ retry:
     synchronize_rcu();
     ksu_destroy_sepolicy(old_pol);
 
-    reset_avc_cache(sepolcy);
+    reset_avc_cache(seqno);
     ksu_rules_applied = true;
 out_unlock:
     mutex_unlock(&selinux_state.policy_mutex);
@@ -390,7 +390,7 @@ out_unlock:
     ksu_publish_original_symbols(symbols);
     ksu_unlock_sepolicy_legacy();
 
-    reset_avc_cache(sepolcy);
+    reset_avc_cache(seqno);
     ksu_rules_applied = true;
 
 
