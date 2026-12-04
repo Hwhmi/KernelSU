@@ -1148,12 +1148,6 @@ int ksu_handle_susfs_cmd(unsigned int cmd, void __user **arg)
         susfs_set_uname(arg);
         return 0;
     }
-    /* 4.14 SUSFS port: /proc/version consistency (CMD 0x55591).
-     * Upstream BakaSU does not forward this one yet. */
-    case CMD_SUSFS_SET_PROC_VERSION: {
-        susfs_set_proc_version(arg);
-        return 0;
-    }
 #endif //#ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
 #ifdef CONFIG_KSU_SUSFS_ENABLE_LOG
     case CMD_SUSFS_ENABLE_LOG: {
